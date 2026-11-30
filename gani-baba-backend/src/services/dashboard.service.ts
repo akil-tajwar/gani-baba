@@ -226,7 +226,7 @@ export const getDashboardOverview = async (range: DashboardRange) => {
         productsModel,
         eq(ordersDetailsModel.productId, productsModel.productId),
       )
-      .innerJoin(brandsModel, eq(productsModel.brandId, brandsModel.brandId))
+      .leftJoin(brandsModel, eq(productsModel.brandId, brandsModel.brandId))
       .where(soldItemsInPeriod(from, to))
       .groupBy(
         productsModel.productId,

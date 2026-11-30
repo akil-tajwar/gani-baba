@@ -100,7 +100,8 @@ const Categories = () => {
     if (!token || !idToDelete) return
     try {
       setIsLoading(true)
-      await deleteCategory(idToDelete, token)
+      const res = await deleteCategory(idToDelete, token)
+      if (res.error) throw new Error(res.error.message)
       await loadRows()
       setDeleteDialogOpen(false)
       setIdToDelete(null)
@@ -109,7 +110,8 @@ const Categories = () => {
       toast({
         title: 'Error',
         variant: 'destructive',
-        description: `Could not delete category. It may still have products.`,
+        description:
+          error instanceof Error ? error.message : 'Could not delete category.',
       })
     } finally {
       setIsLoading(false)

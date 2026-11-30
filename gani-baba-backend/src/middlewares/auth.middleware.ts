@@ -3,6 +3,7 @@ import { UnauthorizedError } from "../services/utils/errors.utils";
 import {
   extractTokenFromHeader,
   getUserPermissions,
+  requirePermission,
   verifyAccessToken,
 } from "../services/utils/jwt.utils";
 import { normalizePhone } from "../services/utils/otp.utils";
@@ -36,6 +37,13 @@ export const authenticateUser = async (
     next(UnauthorizedError("Invalid token"));
   }
 };
+
+// For routes that must check permission before reading an upload
+export const permit =
+  (permission: string) => (req: Request, _res: Response, next: NextFunction) => {
+    requirePermission(req, permission);
+    next();
+  };
 
 export const optionalAuthenticateUser = async (
   req: Request,
