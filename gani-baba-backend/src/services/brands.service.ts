@@ -1,5 +1,6 @@
 import { db } from "../config/database";
-import { brandsModel, NewBrand } from "../schemas";
+import { brandsModel, NewBrand, productsModel } from "../schemas";
+import { ConflictError } from "./utils/errors.utils";
 import { eq } from "drizzle-orm";
 
 export const createBrand = async (data: NewBrand) => {
@@ -37,10 +38,30 @@ export const updateBrand = async (
 };
 
 export const deleteBrand = async (id: number) => {
-  const deleted = await db
-    .delete(brandsModel)
-    .where(eq(brandsModel.brandId, id))
-    .returning({ brandId: brandsModel.brandId });
+  return await db.transaction(async (tx) => {
+    // Locking the row stops anything new from referencing it meanwhile
+    await tx
+      .select({ id: brandsModel.brandId })
+      .from(brandsModel)
+      .where(eq(brandsModel.brandId, id))
+      .for("update");
 
-  return { success: deleted.length > 0 };
+    const [inUse] = await tx
+      .select({ id: productsModel.brandId })
+      .from(productsModel)
+      .where(eq(productsModel.brandId, id))
+      .limit(1);
+    if (inUse) {
+      throw ConflictError(
+        "This brand still has products. Move or delete them first.",
+      );
+    }
+
+    const deleted = await tx
+      .delete(brandsModel)
+      .where(eq(brandsModel.brandId, id))
+      .returning({ brandId: brandsModel.brandId });
+
+    return { success: deleted.length > 0 };
+  });
 };

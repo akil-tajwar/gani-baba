@@ -1,13 +1,19 @@
 import { eq, inArray } from "drizzle-orm";
 import { db } from "../config/database";
-import { BadRequestError, UnauthorizedError } from "./utils/errors.utils";
+import { BadRequestError, ConflictError, UnauthorizedError } from "./utils/errors.utils";
 import { generateAccessToken } from "./utils/jwt.utils";
 import {
   comparePassword,
   hashPassword,
   validatePassword,
 } from "./utils/password.utils";
-import { NewUser, userModel, roleModel, userRolesModel } from "../schemas";
+import {
+  NewUser,
+  ordersMasterModel,
+  userModel,
+  roleModel,
+  userRolesModel,
+} from "../schemas";
 import { hasVerifiedRegistration, requestOtp } from "./otp.service";
 import { normalizePhone } from "./utils/otp.utils";
 
@@ -276,7 +282,6 @@ export const loginUser = async (phone: string, password: string) => {
     );
   }
 
-  validatePassword(password);
   const isValidPassword = await comparePassword(password, user.password);
   if (!isValidPassword) {
     throw UnauthorizedError(
@@ -344,12 +349,32 @@ export const changePassword = async (
 };
 
 export const deleteUser = async (userId: number) => {
-  const [deletedUser] = await db
-    .delete(userModel)
-    .where(eq(userModel.userId, userId))
-    .returning({ id: userModel.userId });
-    
-  return deletedUser;
+  return await db.transaction(async (tx) => {
+    // Locking the row stops anything new from referencing it meanwhile
+    await tx
+      .select({ id: userModel.userId })
+      .from(userModel)
+      .where(eq(userModel.userId, userId))
+      .for("update");
+
+    const [inUse] = await tx
+      .select({ id: ordersMasterModel.userId })
+      .from(ordersMasterModel)
+      .where(eq(ordersMasterModel.userId, userId))
+      .limit(1);
+    if (inUse) {
+      throw ConflictError(
+        "This user has orders and cannot be deleted. Deactivate the account instead.",
+      );
+    }
+
+    const [deletedUser] = await tx
+      .delete(userModel)
+      .where(eq(userModel.userId, userId))
+      .returning({ id: userModel.userId });
+
+    return deletedUser;
+  });
 };
 
 export const toggleUserStatus = async (userId: number, active: boolean) => {

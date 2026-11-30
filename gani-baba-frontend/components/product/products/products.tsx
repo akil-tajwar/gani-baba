@@ -1,9 +1,8 @@
 'use client'
 
-// NOTE: route is /men-products (kept from the original structure).
-// In this store it is the "All Products" page, filterable by brand & category:
-//   /men-products?brand=3        → only brand #3 preselected
-//   /men-products?category=2     → only category #2 preselected
+// The "All Products" page (/products), filterable by brand & category:
+//   /products?brand=3        → only brand #3 preselected
+//   /products?category=2     → only category #2 preselected
 import { useState, useEffect, useCallback } from 'react'
 import { useSearchParams } from 'next/navigation'
 import type { GetProductType } from '@/utils/type'
