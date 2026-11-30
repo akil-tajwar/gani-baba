@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -29,11 +29,11 @@ import { locationData, siteConfig } from '@/utils/constants'
 import {
   createOrder,
   fetchCoupons,
-  getUserByUserId,
+  getUserById,
   requestOrderOtp,
 } from '@/utils/api'
 import { useAtom } from 'jotai'
-import { tokenAtom, useInitializeUser, userDataAtom } from '@/utils/user'
+import { tokenAtom, useInitializeUser } from '@/utils/user'
 import { GetCouponType, GetUsersType } from '@/utils/type'
 
 const todayStr = () => {
@@ -59,13 +59,27 @@ const isVerificationError = (err: unknown): boolean => {
   return s.includes('otp') || s.includes('verification') || s.includes('verify')
 }
 
+// Same helper as in profile.tsx: the API may answer with { data: user },
+// { data: { data: user } } or an array. This finds the actual user object.
+const unwrapUser = (payload: any): GetUsersType | null => {
+  const inner = payload?.data ?? payload
+  const user = Array.isArray(inner) ? inner[0] : inner
+  return user && typeof user === 'object' && 'userId' in user
+    ? (user as GetUsersType)
+    : null
+}
+
+// A stored number may look like +8801XXXXXXXXX, but the form expects 01XXXXXXXXX
+const toLocalPhone = (phone?: string | null) =>
+  (phone ?? '').replace(/[^\d+]/g, '').replace(/^\+?88(?=01)/, '')
+
 export default function CheckoutPage() {
   useInitializeUser()
   const [token] = useAtom(tokenAtom)
-  const [userData] = useAtom(userDataAtom)
   const router = useRouter()
   const [isLoading, setIsLoading] = useState(false)
   const [userInfoLoading, setUserInfoLoading] = useState(false)
+  const prefilledRef = useRef(false) // true once the form was filled from the user's account
 
   // Form state
   const [formData, setFormData] = useState({
@@ -172,33 +186,70 @@ export default function CheckoutPage() {
     loadCoupons()
   }, [token])
 
-  // ---- fetch user info (logged-in only) ----
+  // ---- prefill from the logged-in user (same method as profile.tsx) ----
   useEffect(() => {
-    const fetchUserInfo = async () => {
-      if (!userData?.userId || !token) return
+    // Guest: leave the fields empty. If a logged-in user just logged out,
+    // clear what we filled so the next person doesn't see their details.
+    if (!token) {
+      if (prefilledRef.current) {
+        setFormData((prev) => ({
+          ...prev,
+          fullName: '',
+          phone: '',
+          email: '',
+          address: '',
+          division: '',
+          district: '',
+        }))
+        prefilledRef.current = false
+      }
+      return
+    }
+
+    let cancelled = false
+
+    const loadUserInfo = async () => {
       try {
         setUserInfoLoading(true)
-        const response = await getUserByUserId(token, userData.userId)
-        const userInfo: GetUsersType | null = response.data
-        if (userInfo) {
-          setFormData((prev) => ({
-            ...prev,
-            fullName: userInfo.fullName || '',
-            phone: userInfo.phone || '',
-            email: userInfo.email || '',
-            address: userInfo.address || '',
-            division: userInfo.division || '',
-            district: userInfo.district || '',
-          }))
+        const response = await getUserById(token)
+
+        if (cancelled) return
+
+        // fetchApi returns { data, error } instead of throwing
+        if (response.error) {
+          console.error('Failed to fetch user info:', response.error.message)
+          return
         }
+
+        const user = unwrapUser(response.data)
+        if (!user) return
+
+        // Fill only what the customer has not typed yet, so we never
+        // overwrite their edits. They can still change everything.
+        setFormData((prev) => ({
+          ...prev,
+          fullName: prev.fullName || user.fullName || '',
+          phone: prev.phone || toLocalPhone(user.phone),
+          email: prev.email || user.email || '',
+          address: prev.address || user.address || '',
+          division: prev.division || user.division || '',
+          // a district only makes sense with its own division
+          district: prev.district || (prev.division ? '' : user.district || ''),
+        }))
+        prefilledRef.current = true
       } catch (error) {
         console.error('Failed to fetch user info:', error)
       } finally {
-        setUserInfoLoading(false)
+        if (!cancelled) setUserInfoLoading(false)
       }
     }
-    fetchUserInfo()
-  }, [userData?.userId, token])
+
+    loadUserInfo()
+
+    return () => {
+      cancelled = true
+    }
+  }, [token])
 
   const isCod = formData.method === 'cod'
 
@@ -353,7 +404,7 @@ export default function CheckoutPage() {
       setOtpSending(true)
       setOtpError('')
 
-      // ✅ Check the returned object for errors
+      // Check the returned object for errors
       const res = await requestOrderOtp(formData.phone, token ?? null)
 
       if (res.error) {
