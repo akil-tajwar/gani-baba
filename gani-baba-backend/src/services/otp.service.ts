@@ -1,41 +1,98 @@
 import { db } from "../config/database";
 import { otpVerificationModel } from "../schemas";
-import { eq, and, desc, gt, isNull, isNotNull } from "drizzle-orm";
-import { BadRequestError } from "./utils/errors.utils";
-import { generateOtp, hashOtp, sendSms } from "./utils/otp.utils";
+import { eq, and, desc, gt, isNull, isNotNull, lt, sql } from "drizzle-orm";
+import { AppError, BadRequestError } from "./utils/errors.utils";
+import {
+  generateOtp,
+  hashOtp,
+  normalizePhone,
+  otpMatches,
+  sendSms,
+  SmsRejectedError,
+} from "./utils/otp.utils";
 
 type Purpose = "registration" | "monthly" | "order";
 
-// ✅ Replaced BACKOFF_MINUTES with a hard limit
-const MAX_RESENDS = 5;
+const MAX_PER_HOUR = 5; // texts to one phone, across all users and purposes
+const MAX_ATTEMPTS = 5; // wrong guesses per code
 
+// Logged-in users are matched by userId; guests by phone
 const identityWhere = (
   purpose: Purpose,
   userId: number | null,
   phone: string,
 ) =>
-  userId !== null
-    ? and(
-        eq(otpVerificationModel.userId, userId),
-        eq(otpVerificationModel.purpose, purpose),
-      )
-    : and(
-        isNull(otpVerificationModel.userId),
-        eq(otpVerificationModel.phone, phone),
-        eq(otpVerificationModel.purpose, purpose),
-      );
+  and(
+    eq(otpVerificationModel.purpose, purpose),
+    eq(otpVerificationModel.phone, phone),
+    userId !== null
+      ? eq(otpVerificationModel.userId, userId)
+      : isNull(otpVerificationModel.userId),
+  );
 
-export const createOtp = async (
+/** Sends a new code. Every OTP text goes through here, so limits always apply. */
+export const requestOtp = async (
   userId: number | null,
-  phone: string,
+  rawPhone: string,
   purpose: Purpose,
-  resendCount: number = 0,
 ) => {
+  const phone = normalizePhone(rawPhone);
   const rawOtp = generateOtp();
   const otpHash = hashOtp(rawOtp);
-  const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
 
-  // Invalidate old unused OTPs
+  const otpId = await db.transaction(async (tx) => {
+    // One request per phone at a time, so parallel requests can't beat the limit
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtext(${"otp:" + phone}))`,
+    );
+
+    const recent = await tx
+      .select({ otpId: otpVerificationModel.otpId })
+      .from(otpVerificationModel)
+      .where(
+        and(
+          eq(otpVerificationModel.phone, phone),
+          gt(otpVerificationModel.createdAt, sql`now() - interval '1 hour'`),
+        ),
+      );
+
+    if (recent.length >= MAX_PER_HOUR) {
+      throw new AppError(
+        "You have requested too many OTPs. Please wait 60 minutes and try again.",
+        429,
+      );
+    }
+
+    const [row] = await tx
+      .insert(otpVerificationModel)
+      .values({
+        userId,
+        phone,
+        otpHash,
+        purpose,
+        expiresAt: new Date(Date.now() + 5 * 60 * 1000),
+        resendCount: recent.length,
+      })
+      .returning({ otpId: otpVerificationModel.otpId });
+    return row.otpId;
+  });
+
+  try {
+    await sendSms(
+      phone,
+      `Your Gani Baba verification code is: ${rawOtp}. Valid for 5 minutes.`,
+    );
+  } catch (error) {
+    // Nothing was sent: keep the previous code working and don't use up an attempt
+    if (error instanceof SmsRejectedError) {
+      await db
+        .delete(otpVerificationModel)
+        .where(eq(otpVerificationModel.otpId, otpId));
+    }
+    throw error;
+  }
+
+  // Sent: older codes stop working
   await db
     .update(otpVerificationModel)
     .set({ isUsed: true })
@@ -43,121 +100,89 @@ export const createOtp = async (
       and(
         identityWhere(purpose, userId, phone),
         eq(otpVerificationModel.isUsed, false),
+        lt(otpVerificationModel.otpId, otpId),
       ),
     );
-
-  await db.insert(otpVerificationModel).values({
-    userId: userId ?? null,
-    phone,
-    otpHash,
-    purpose,
-    expiresAt,
-    resendCount,
-  });
-
-  await sendSms(
-    phone,
-    `Your Gani Baba verification code is: ${rawOtp}. Valid for 5 minutes.`,
-  );
   return true;
 };
 
-export const resendOtp = async (
+/** Checks a code. Each code allows MAX_ATTEMPTS guesses and works once. */
+export const verifyOtp = async (
   userId: number | null,
-  phone: string,
+  rawPhone: string,
+  rawOtp: string,
   purpose: Purpose,
 ) => {
-  // 1. Look at all OTPs requested in the last 60 minutes
-  const sixtyMinutesAgo = new Date(Date.now() - 60 * 60 * 1000);
+  const phone = normalizePhone(rawPhone);
 
-  const recentOtps = await db
+  const [record] = await db
     .select()
     .from(otpVerificationModel)
     .where(
       and(
         identityWhere(purpose, userId, phone),
-        gt(otpVerificationModel.createdAt, sixtyMinutesAgo), // ✅ Check time window
+        eq(otpVerificationModel.isUsed, false),
+        gt(otpVerificationModel.expiresAt, new Date()),
       ),
-    );
+    )
+    .orderBy(desc(otpVerificationModel.otpId))
+    .limit(1);
 
-  // 2. If they've requested 5 or more in the last 60 mins, block them.
-  if (recentOtps.length >= 5) {
+  if (!record) throw BadRequestError("Invalid or expired OTP");
+
+  // Count the guess before checking it, so parallel guesses can't exceed the limit
+  const [counted] = await db
+    .update(otpVerificationModel)
+    .set({ attempts: sql`${otpVerificationModel.attempts} + 1` })
+    .where(
+      and(
+        eq(otpVerificationModel.otpId, record.otpId),
+        eq(otpVerificationModel.isUsed, false),
+        lt(otpVerificationModel.attempts, MAX_ATTEMPTS),
+      ),
+    )
+    .returning({ otpId: otpVerificationModel.otpId });
+
+  if (!counted) {
     throw BadRequestError(
-      "You have requested too many OTPs. Please wait 60 minutes and try again.",
+      "Too many wrong attempts. Please request a new OTP.",
     );
   }
 
-  // 3. Otherwise, send the OTP immediately
-  const currentCount = recentOtps.length > 0 ? recentOtps.length : 0;
+  if (!otpMatches(rawOtp, record.otpHash)) {
+    throw BadRequestError("Invalid or expired OTP");
+  }
 
-  await createOtp(userId, phone, purpose, currentCount);
+  const [used] = await db
+    .update(otpVerificationModel)
+    .set({ isUsed: true, verifiedAt: new Date() })
+    .where(
+      and(
+        eq(otpVerificationModel.otpId, record.otpId),
+        eq(otpVerificationModel.isUsed, false),
+      ),
+    )
+    .returning({ otpId: otpVerificationModel.otpId });
+
+  if (!used) throw BadRequestError("Invalid or expired OTP");
   return true;
 };
 
-export const verifyOtp = async (
-  userId: number,
-  rawOtp: string,
-  purpose: "registration" | "monthly",
-) => {
-  const otpHash = hashOtp(rawOtp);
-
-  const [record] = await db
-    .select()
+/** True once a user has finished sign-up (so inactive means deactivated). */
+export const hasVerifiedRegistration = async (userId: number) => {
+  const [row] = await db
+    .select({ otpId: otpVerificationModel.otpId })
     .from(otpVerificationModel)
     .where(
       and(
         eq(otpVerificationModel.userId, userId),
-        eq(otpVerificationModel.purpose, purpose),
-        eq(otpVerificationModel.isUsed, false),
-        eq(otpVerificationModel.otpHash, otpHash),
-        gt(otpVerificationModel.expiresAt, new Date()),
+        eq(otpVerificationModel.purpose, "registration"),
+        isNotNull(otpVerificationModel.verifiedAt),
       ),
     )
-    .orderBy(desc(otpVerificationModel.createdAt))
     .limit(1);
 
-  if (!record) throw BadRequestError("Invalid or expired OTP");
-
-  // ✅ Set both isUsed AND verifiedAt
-  await db
-    .update(otpVerificationModel)
-    .set({ isUsed: true, verifiedAt: new Date() })
-    .where(eq(otpVerificationModel.otpId, record.otpId));
-
-  return true;
-};
-
-export const verifyPhoneOtp = async (
-  phone: string,
-  rawOtp: string,
-  purpose: Purpose = "order",
-) => {
-  const otpHash = hashOtp(rawOtp);
-
-  const [record] = await db
-    .select()
-    .from(otpVerificationModel)
-    .where(
-      and(
-        eq(otpVerificationModel.phone, phone),
-        eq(otpVerificationModel.purpose, purpose),
-        eq(otpVerificationModel.isUsed, false),
-        eq(otpVerificationModel.otpHash, otpHash),
-        gt(otpVerificationModel.expiresAt, new Date()),
-      ),
-    )
-    .orderBy(desc(otpVerificationModel.createdAt))
-    .limit(1);
-
-  if (!record) throw BadRequestError("Invalid or expired OTP");
-
-  // ✅ Set both isUsed AND verifiedAt
-  await db
-    .update(otpVerificationModel)
-    .set({ isUsed: true, verifiedAt: new Date() })
-    .where(eq(otpVerificationModel.otpId, record.otpId));
-
-  return true;
+  return !!row;
 };
 
 export const hasRecentMonthlyVerification = async (userId: number) => {

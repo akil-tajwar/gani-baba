@@ -1,4 +1,5 @@
 import { NextFunction, Request, Response } from "express";
+import { MulterError } from "multer";
 import { ZodError } from "zod";
 import { AppError } from "../services/utils/errors.utils";
 
@@ -23,6 +24,16 @@ export const errorHandler = (
     message: err.message,
     stack: err.stack,
   });
+
+  // Upload too large, wrong field, etc.
+  if (err instanceof MulterError) {
+    error = new AppError(
+      err.code === "LIMIT_FILE_SIZE"
+        ? "The photo must be 5MB or smaller"
+        : err.message,
+      400,
+    );
+  }
 
   // Handle Zod validation errors
   if (err instanceof ZodError) {

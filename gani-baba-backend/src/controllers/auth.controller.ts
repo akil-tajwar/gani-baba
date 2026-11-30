@@ -17,7 +17,12 @@ import {
   updateUser,
   verifyRegistration,
 } from "../services/auth.service";
-import { resendOtp, verifyOtp } from "../services/otp.service";
+import {
+  hasVerifiedRegistration,
+  requestOtp,
+  verifyOtp,
+} from "../services/otp.service";
+import { normalizePhone } from "../services/utils/otp.utils";
 import { requirePermission } from "../services/utils/jwt.utils";
 
 const loginSchema = z.object({
@@ -25,10 +30,7 @@ const loginSchema = z.object({
     .string()
     .min(1, "Phone is required")
     .regex(/^[0-9]{10,15}$/, "Invalid phone number"),
-  password: z
-    .string()
-    .min(1, "Password is required")
-    .min(8, "Password must be at least 8 characters"),
+  password: z.string().min(1, "Password is required"),
 });
 
 const registerSchema = z
@@ -75,6 +77,15 @@ const changePasswordSchema = z
     path: ["confirmNewPassword"],
   });
 
+const verifyRegistrationSchema = z.object({
+  phone: z.string().min(1, "Phone is required"),
+  otpCode: z.string().trim().min(1, "OTP is required").max(10),
+});
+
+const resendOtpSchema = z.object({
+  phone: z.string().min(1, "Phone is required"),
+});
+
 const parseId = (value: string | undefined): number | null => {
   const id = Number(value);
   return Number.isInteger(id) && id > 0 ? id : null;
@@ -113,9 +124,9 @@ export const register = async (
       address,
     } = registerSchema.parse(req.body);
 
-    const user = await createUser({
+    const { user, otpSent } = await createUser({
       username,
-      phone,
+      phone: normalizePhone(phone),
       email: email ?? null,
       password,
       active,
@@ -140,6 +151,7 @@ export const register = async (
           district: user.district,
           address: user.address,
         },
+        otpSent,
       },
     });
   } catch (error) {
@@ -153,14 +165,7 @@ export const verifyRegistrationController = async (
   next: NextFunction,
 ) => {
   try {
-    const { phone, otpCode } = req.body;
-
-    if (!phone || !otpCode) {
-      res
-        .status(400)
-        .json({ status: "fail", message: "Phone and OTP are required" });
-      return;
-    }
+    const { phone, otpCode } = verifyRegistrationSchema.parse(req.body);
 
     // 1. Find the user
     const user = await findUserByPhone(phone);
@@ -180,8 +185,17 @@ export const verifyRegistrationController = async (
       return;
     }
 
+    // An account an admin switched off must not be able to switch itself back on
+    if (await hasVerifiedRegistration(user.userId)) {
+      res.status(403).json({
+        status: "fail",
+        message: "This account has been deactivated. Please contact support.",
+      });
+      return;
+    }
+
     // 3. Verify the OTP (this will throw an error if wrong/expired)
-    await verifyOtp(user.userId, otpCode, "registration");
+    await verifyOtp(user.userId, user.phone, otpCode, "registration");
 
     // 4. Activate the user
     await verifyRegistration(user.userId);
@@ -201,7 +215,7 @@ export const resendRegistrationOtpController = async (
   next: NextFunction,
 ) => {
   try {
-    const { phone } = req.body;
+    const { phone } = resendOtpSchema.parse(req.body);
     const user = await findUserByPhone(phone);
 
     if (!user) {
@@ -209,7 +223,23 @@ export const resendRegistrationOtpController = async (
       return;
     }
 
-    await resendOtp(user.userId, phone, "registration");
+    if (user.active) {
+      res.status(400).json({
+        status: "fail",
+        message: "Account is already verified. Please login.",
+      });
+      return;
+    }
+
+    if (await hasVerifiedRegistration(user.userId)) {
+      res.status(403).json({
+        status: "fail",
+        message: "This account has been deactivated. Please contact support.",
+      });
+      return;
+    }
+
+    await requestOtp(user.userId, user.phone, "registration");
 
     res
       .status(200)
@@ -285,8 +315,6 @@ export const changePasswordController = async (
   next: NextFunction,
 ) => {
   try {
-    requirePermission(req, "edit_users");
-
     const id = (req as any).user?.userId;
     if (id === null) {
       res.status(400).json({ status: "fail", message: "Invalid userId" });

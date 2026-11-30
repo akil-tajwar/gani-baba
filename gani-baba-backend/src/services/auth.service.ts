@@ -1,14 +1,21 @@
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { db } from "../config/database";
-import { BadRequestError, UnauthorizedError } from "./utils/errors.utils";
+import { BadRequestError, ConflictError, UnauthorizedError } from "./utils/errors.utils";
 import { generateAccessToken } from "./utils/jwt.utils";
 import {
   comparePassword,
   hashPassword,
   validatePassword,
 } from "./utils/password.utils";
-import { NewUser, userModel, roleModel, userRolesModel } from "../schemas";
-import { createOtp } from "./otp.service";
+import {
+  NewUser,
+  ordersMasterModel,
+  userModel,
+  roleModel,
+  userRolesModel,
+} from "../schemas";
+import { hasVerifiedRegistration, requestOtp } from "./otp.service";
+import { normalizePhone } from "./utils/otp.utils";
 
 const isUniqueViolation = (error: any): boolean =>
   error?.code === "23505" || error?.cause?.code === "23505";
@@ -28,12 +35,22 @@ const safeUserColumns = {
 
 // ---------- Finders ----------
 
+// Older accounts may be stored in another format, so match every form of the number
 export const findUserByPhone = async (phone: string) => {
-  const [user] = await db
+  const forms = new Set([phone]);
+  try {
+    const local = normalizePhone(phone);
+    [local, `88${local}`, `+88${local}`, local.slice(1)].forEach((f) =>
+      forms.add(f),
+    );
+  } catch {
+    // not a Bangladeshi number: exact match only
+  }
+  const users = await db
     .select()
     .from(userModel)
-    .where(eq(userModel.phone, phone));
-  return user;
+    .where(inArray(userModel.phone, [...forms]));
+  return users.find((u) => u.phone === phone) ?? users[0];
 };
 
 export const findUserByUsername = async (username: string) => {
@@ -70,10 +87,37 @@ export const getUserDetailsByUserId = async (userId: number) => {
 };
 
 // ---------- Create ----------
+// The account already exists at this point, so a failed text must not fail the
+// sign-up: the customer continues to the OTP screen and can resend.
+const trySendRegistrationOtp = async (userId: number, phone: string) => {
+  try {
+    await requestOtp(userId, phone, "registration");
+    return true;
+  } catch (error) {
+    console.error("Registration OTP not sent:", (error as Error).message);
+    return false;
+  }
+};
+
 export const createUser = async (userData: NewUser) => {
   // Pre-checks (reads — safe to do outside the transaction)
   const existingPhone = await findUserByPhone(userData.phone);
   if (existingPhone) {
+    // Sign-up that was never verified: the same person (same password) may
+    // continue. Nobody else can change the pending account.
+    if (
+      !existingPhone.active &&
+      (await comparePassword(userData.password, existingPhone.password)) &&
+      !(await hasVerifiedRegistration(existingPhone.userId))
+    ) {
+      return {
+        user: existingPhone,
+        otpSent: await trySendRegistrationOtp(
+          existingPhone.userId,
+          existingPhone.phone,
+        ),
+      };
+    }
     throw BadRequestError(
       "Phone number already registered, please try another",
     );
@@ -126,9 +170,9 @@ export const createUser = async (userData: NewUser) => {
 
     // Trigger OTP sending AFTER the user is successfully created
     // (Outside the transaction so we don't hold a DB lock during an API call)
-    await createOtp(newUser.userId, newUser.phone!, "registration");
+    const otpSent = await trySendRegistrationOtp(newUser.userId, newUser.phone);
 
-    return newUser;
+    return { user: newUser, otpSent };
   } catch (error) {
     if (isUniqueViolation(error)) {
       throw BadRequestError(
@@ -238,7 +282,6 @@ export const loginUser = async (phone: string, password: string) => {
     );
   }
 
-  validatePassword(password);
   const isValidPassword = await comparePassword(password, user.password);
   if (!isValidPassword) {
     throw UnauthorizedError(
@@ -250,6 +293,11 @@ export const loginUser = async (phone: string, password: string) => {
   // ACTIVE STATUS CHECK
   // ==========================================
   if (!user.active) {
+    if (await hasVerifiedRegistration(user.userId)) {
+      throw UnauthorizedError(
+        "This account has been deactivated. Please contact support.",
+      );
+    }
     // Throwing an error here prevents token generation.
     // The frontend can catch this specific message and prompt for OTP.
     throw UnauthorizedError(
@@ -301,12 +349,32 @@ export const changePassword = async (
 };
 
 export const deleteUser = async (userId: number) => {
-  const [deletedUser] = await db
-    .delete(userModel)
-    .where(eq(userModel.userId, userId))
-    .returning({ id: userModel.userId });
-    
-  return deletedUser;
+  return await db.transaction(async (tx) => {
+    // Locking the row stops anything new from referencing it meanwhile
+    await tx
+      .select({ id: userModel.userId })
+      .from(userModel)
+      .where(eq(userModel.userId, userId))
+      .for("update");
+
+    const [inUse] = await tx
+      .select({ id: ordersMasterModel.userId })
+      .from(ordersMasterModel)
+      .where(eq(ordersMasterModel.userId, userId))
+      .limit(1);
+    if (inUse) {
+      throw ConflictError(
+        "This user has orders and cannot be deleted. Deactivate the account instead.",
+      );
+    }
+
+    const [deletedUser] = await tx
+      .delete(userModel)
+      .where(eq(userModel.userId, userId))
+      .returning({ id: userModel.userId });
+
+    return deletedUser;
+  });
 };
 
 export const toggleUserStatus = async (userId: number, active: boolean) => {

@@ -66,7 +66,7 @@ export default function ProductDetails() {
           (p) =>
             p.productId !== current.productId &&
             (p.categoryId === current.categoryId ||
-              p.brandId === current.brandId)
+              (p.brandId != null && p.brandId === current.brandId))
         )
         .slice(0, 4)
       setRelatedProducts(filtered)

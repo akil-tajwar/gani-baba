@@ -11,15 +11,16 @@ import {
 import {
   authenticateUser,
   optionalAuthenticateUser,
-  otpLimiter,
+  orderLimiter,
+  otpRequestLimiter,
 } from "../middlewares/auth.middleware";
 
 const router = Router();
 
-router.post("/create", optionalAuthenticateUser, createOrderController);
+router.post("/create", orderLimiter, optionalAuthenticateUser, createOrderController);
 router.post(
   "/request-otp",
-  otpLimiter,
+  otpRequestLimiter,
   optionalAuthenticateUser,
   requestOrderOtpController,
 );

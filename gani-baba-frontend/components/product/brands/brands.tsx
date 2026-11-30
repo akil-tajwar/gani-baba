@@ -1,8 +1,7 @@
 'use client'
 
-// NOTE: route is /kids-products (kept from the original structure).
-// In this store it is the "All Brands" page. Clicking a brand opens
-// /men-products?brand=<id> (the filterable product list).
+// The "All Brands" page (/brands). Clicking a brand opens
+// /products?brand=<id> (the filterable product list).
 import { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
 import { fetchBrands, fetchProducts } from '@/utils/api'
@@ -74,7 +73,7 @@ export default function AllBrands() {
             {brands.map((brand, i) => (
               <Reveal key={brand.brandId} delay={(i % 5) * 70}>
                 <Link
-                  href={`/men-products?brand=${brand.brandId}`}
+                  href={`/products?brand=${brand.brandId}`}
                   className="group relative block bg-surface px-4 py-9 text-center transition-colors duration-500 hover:bg-secondary"
                 >
                   <p className="text-sm uppercase tracking-[0.2em] font-medium text-secondary group-hover:text-white transition-colors line-clamp-1">

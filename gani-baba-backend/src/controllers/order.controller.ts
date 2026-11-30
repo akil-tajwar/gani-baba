@@ -12,7 +12,8 @@ import { inArray, eq } from "drizzle-orm";
 import { db } from "../config/database";
 import { couponsModel, productsModel } from "../schemas";
 import { requirePermission } from "../services/utils/jwt.utils";
-import { createOtp, resendOtp } from "../services/otp.service";
+import { requestOtp } from "../services/otp.service";
+import { normalizePhone } from "../services/utils/otp.utils";
 
 export const ordersSchema = z.object({
   orderMaster: z.object({
@@ -40,13 +41,13 @@ export const ordersSchema = z.object({
     )
     .min(1, "Order must contain at least one item"),
 
-  otpCode: z.string().min(1).optional(),
+  otpCode: z.string().trim().min(1).max(10).optional(),
 });
 
 export type CreateOrderType = z.infer<typeof ordersSchema>;
 export type GetOrderType = z.infer<typeof ordersSchema>;
 
-const phoneSchema = z.object({ phone: z.string().min(10).max(14) });
+const phoneSchema = z.object({ phone: z.string().min(10).max(20) });
 
 const parseId = (value: string | undefined): number | null => {
   const id = Number(value);
@@ -201,6 +202,7 @@ export const createOrderController = async (req: Request, res: Response) => {
     const userId = getCurrentUserId(req); // number | null — guests allowed
 
     const payload = ordersSchema.parse(req.body);
+    payload.orderMaster.phone = normalizePhone(payload.orderMaster.phone);
 
     let totals: {
       serverSubtotal: number;
@@ -279,7 +281,7 @@ export const requestOrderOtpController = async (
     const { phone } = phoneSchema.parse(req.body);
     const userId = getCurrentUserId(req); // null for guests
 
-    await resendOtp(userId, phone, "order");
+    await requestOtp(userId, phone, "order");
 
     res.status(200).json({ success: true, message: "OTP sent" });
   } catch (error) {

@@ -6,18 +6,14 @@ import {
   productsModel,
 } from "../schemas";
 import type { CreateOrderType } from "../controllers/order.controller";
-import {
-  hasRecentMonthlyVerification,
-  verifyOtp,
-  verifyPhoneOtp,
-} from "./otp.service";
+import { hasRecentMonthlyVerification, verifyOtp } from "./otp.service";
 import { BadRequestError } from "./utils/errors.utils";
 
 /**
  * CREATE ORDER
  * - Order is inserted ONLY after verification succeeds.
  * - Logged-in user with fresh 30-day window → skip OTP.
- * - Logged-in user with expired window → verify "order" OTP by phone.
+ * - Logged-in user with expired window → verify their own "order" OTP.
  * - Guest → verify "order" OTP by phone.
  */
 export const createOrder = async (
@@ -44,11 +40,7 @@ export const createOrder = async (
           "Verification required. Please request an OTP to continue.",
         );
       }
-      // Verify by phone using "order" purpose — works whether the
-      // OTP was requested keyed on userId or keyed on phone (guests).
-      // If you prefer monthly keyed on userId, swap to:
-      //   await verifyOtp(userId, otpCode, "monthly");
-      await verifyPhoneOtp(orderMaster.phone, otpCode, "order");
+      await verifyOtp(userId, orderMaster.phone, otpCode, "order");
     }
   } else {
     if (!otpCode) {
@@ -56,7 +48,7 @@ export const createOrder = async (
         "Phone verification required. Please request an OTP to continue.",
       );
     }
-    await verifyPhoneOtp(orderMaster.phone, otpCode, "order");
+    await verifyOtp(null, orderMaster.phone, otpCode, "order");
   }
   // ==========================================
 

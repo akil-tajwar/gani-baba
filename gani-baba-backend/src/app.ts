@@ -4,11 +4,15 @@ import express from "express";
 import helmet from "helmet";
 import { errorHandler } from "./middlewares/error.middleware";
 import routes from "./routes";
+import { ForbiddenError } from "./services/utils/errors.utils";
 import path from "path";
 
 dotenv.config();
 
 const app = express();
+
+// One reverse proxy (nginx) in front: use the real client IP for rate limiting
+app.set("trust proxy", 1);
 
 // Middleware
 app.use(
@@ -20,7 +24,12 @@ app.use(
     ) => {
       const allowedOrigins = [
         "http://localhost:3000",
-        "https://gani-baba-frontend-pearl.vercel.app"
+        "https://gani-baba-frontend-pearl.vercel.app",
+        // Comma-separated, e.g. https://example.com
+        ...(process.env.CORS_ORIGINS ?? "")
+          .split(",")
+          .map((o) => o.trim())
+          .filter(Boolean),
       ];
 
       // Allow non-browser requests (no origin) and whitelisted domains
@@ -28,13 +37,12 @@ app.use(
         return cb(null, true);
       }
 
-      return cb(new Error("Not allowed by CORS"));
+      return cb(ForbiddenError("Not allowed by CORS"));
     },
   })
 );
 
 // Middleware
-app.use(cors());
 app.use(helmet());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
