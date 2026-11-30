@@ -1,0 +1,22 @@
+version: "3.8"
+
+services:
+  backend:
+    build: ./backend
+    container_name: gani-baba-backend
+    ports:
+      - "6060:6060"
+    restart: always
+    env_file:
+      - ./backend/.env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  frontend:
+    build: ./frontend
+    container_name: gani-baba-frontend
+    ports:
+      - "6050:6050" 
+    restart: always
+    depends_on:
+      - backend
