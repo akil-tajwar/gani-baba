@@ -100,7 +100,8 @@ const Brands = () => {
     if (!token || !idToDelete) return
     try {
       setIsLoading(true)
-      await deleteBrand(idToDelete, token)
+      const res = await deleteBrand(idToDelete, token)
+      if (res.error) throw new Error(res.error.message)
       await loadRows()
       setDeleteDialogOpen(false)
       setIdToDelete(null)
@@ -109,7 +110,8 @@ const Brands = () => {
       toast({
         title: 'Error',
         variant: 'destructive',
-        description: `Could not delete brand. It may still have products.`,
+        description:
+          error instanceof Error ? error.message : 'Could not delete brand.',
       })
     } finally {
       setIsLoading(false)

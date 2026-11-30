@@ -69,7 +69,7 @@ export const SignInRequestSchema = z.object({
     .string()
     .min(1, "Phone is required")
     .regex(/^[0-9]{10,15}$/, "Invalid phone number"),
-  password: z.string().min(8, "Password must be at least 8 characters"),
+  password: z.string().min(1, "Password is required"),
 });
 export type SignInRequest = z.infer<typeof SignInRequestSchema>;
 
@@ -154,7 +154,7 @@ export const productSchema = z.object({
   // returned by the API (read-only)
   photoUrl: z.string().optional(),
   categoryName: z.string().optional(),
-  brandName: z.string().optional(),
+  brandName: z.string().nullable().optional(),
   createdAt: z.string().nullable().optional(),
 })
 export type CreateProductType = z.infer<typeof productSchema>
@@ -328,7 +328,7 @@ export const dashboardOverviewSchema = z.object({
       productId: z.number(),
       name: z.string(),
       photoUrl: z.string(),
-      brandName: z.string(),
+      brandName: z.string().nullable(),
       quantity: z.number(),
       revenue: z.number(),
     })

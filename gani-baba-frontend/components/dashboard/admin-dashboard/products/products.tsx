@@ -213,12 +213,19 @@ const Products = () => {
     if (!token || !productToDelete) return
     try {
       setIsLoading(true)
-      await deleteProduct(token, productToDelete)
+      const res = await deleteProduct(token, productToDelete)
+      if (res.error) throw new Error(res.error.message)
       await fetchProductsData()
       setDeleteDialogOpen(false)
       setProductToDelete(null)
     } catch (error) {
       console.error('Error deleting product:', error)
+      toast({
+        title: 'Error',
+        variant: 'destructive',
+        description:
+          error instanceof Error ? error.message : 'Failed to delete product.',
+      })
     } finally {
       setIsLoading(false)
     }
@@ -278,7 +285,8 @@ const Products = () => {
         toast({
           title: 'Error',
           variant: 'destructive',
-          description: 'Failed to save product.',
+          description:
+            error instanceof Error ? error.message : 'Failed to save product.',
         })
       } finally {
         setIsSubmitting(false)
@@ -646,12 +654,15 @@ const Products = () => {
             <div className="space-y-2">
               <Label htmlFor="brandId">Brand (Optional)</Label>
               <CustomCombobox
-                items={brands
-                  .filter((b) => b.brandId !== undefined)
-                  .map((b) => ({
-                    id: String(b.brandId),
-                    name: b.name || 'Unnamed item',
-                  }))}
+                items={[
+                  { id: '0', name: 'No brand' },
+                  ...brands
+                    .filter((b) => b.brandId !== undefined)
+                    .map((b) => ({
+                      id: String(b.brandId),
+                      name: b.name || 'Unnamed item',
+                    })),
+                ]}
                 value={
                   formData.brandId
                     ? {
@@ -665,7 +676,7 @@ const Products = () => {
                 onChange={(value) =>
                   setFormData((prev) => ({
                     ...prev,
-                    brandId: value ? Number(value.id) : null, // <-- Handle null
+                    brandId: value ? Number(value.id) || null : null,
                   }))
                 }
                 placeholder="Select brand (optional)"
@@ -737,7 +748,7 @@ const Products = () => {
               <Input
                 id="product-image"
                 type="file"
-                accept="image/*"
+                accept="image/jpeg,image/png,image/webp"
                 onChange={handlePhotoSelect}
                 className="hidden"
               />

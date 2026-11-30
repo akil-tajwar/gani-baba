@@ -137,7 +137,8 @@ const Users = () => {
     if (!token || !userToDelete) return
     try {
       setIsLoading(true)
-      await deleteUser(token, userToDelete)
+      const res = await deleteUser(token, userToDelete)
+      if (res.error) throw new Error(res.error.message)
       await fetchUsersData()
       toast({ title: 'Success', description: 'User deleted successfully.' })
       setDeleteDialogOpen(false)
@@ -147,7 +148,8 @@ const Users = () => {
       toast({
         title: 'Error',
         variant: 'destructive',
-        description: 'Failed to delete user.',
+        description:
+          error instanceof Error ? error.message : 'Failed to delete user.',
       })
     } finally {
       setIsLoading(false)

@@ -691,7 +691,8 @@ const DashboardOverview = () => {
                           {p.name}
                         </p>
                         <p className="text-xs text-gray-500">
-                          {p.brandName} · {p.quantity} sold
+                          {p.brandName ? `${p.brandName} · ` : ''}
+                          {p.quantity} sold
                         </p>
                       </div>
                       <span className="text-sm font-semibold text-gray-900">

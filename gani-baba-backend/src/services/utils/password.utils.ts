@@ -1,5 +1,5 @@
 import bcrypt from "bcrypt";
-import { BadRequestError } from "./errors.utils";
+import { AppError, BadRequestError } from "./errors.utils";
 
 const SALT_ROUNDS = 12;
 const MIN_LENGTH = 8;
@@ -11,7 +11,7 @@ export const hashPassword = async (password: string): Promise<string> => {
     const salt = await bcrypt.genSalt(SALT_ROUNDS);
     return await bcrypt.hash(password, salt);
   } catch (error) {
-    if (error instanceof BadRequestError) {
+    if (error instanceof AppError) {
       throw error;
     }
     throw new Error("Error hashing password");

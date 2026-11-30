@@ -1,5 +1,6 @@
 import { db } from "../config/database";
-import { categoriesModel, NewCategory } from "../schemas";
+import { categoriesModel, NewCategory, productsModel } from "../schemas";
+import { ConflictError } from "./utils/errors.utils";
 import { eq } from "drizzle-orm";
 
 export const createCategory = async (data: NewCategory) => {
@@ -37,10 +38,30 @@ export const updateCategory = async (
 };
 
 export const deleteCategory = async (id: number) => {
-  const deleted = await db
-    .delete(categoriesModel)
-    .where(eq(categoriesModel.categoryId, id))
-    .returning({ categoryId: categoriesModel.categoryId });
+  return await db.transaction(async (tx) => {
+    // Locking the row stops anything new from referencing it meanwhile
+    await tx
+      .select({ id: categoriesModel.categoryId })
+      .from(categoriesModel)
+      .where(eq(categoriesModel.categoryId, id))
+      .for("update");
 
-  return { success: deleted.length > 0 };
+    const [inUse] = await tx
+      .select({ id: productsModel.categoryId })
+      .from(productsModel)
+      .where(eq(productsModel.categoryId, id))
+      .limit(1);
+    if (inUse) {
+      throw ConflictError(
+        "This category still has products. Move or delete them first.",
+      );
+    }
+
+    const deleted = await tx
+      .delete(categoriesModel)
+      .where(eq(categoriesModel.categoryId, id))
+      .returning({ categoryId: categoriesModel.categoryId });
+
+    return { success: deleted.length > 0 };
+  });
 };

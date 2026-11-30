@@ -55,7 +55,7 @@ export default function Footer() {
                 </Link>
               </li>
               <li>
-                <Link href="/kids-products" className="hover:text-white hover:pl-1 transition-all">
+                <Link href="/brands" className="hover:text-white hover:pl-1 transition-all">
                   All Brands
                 </Link>
               </li>

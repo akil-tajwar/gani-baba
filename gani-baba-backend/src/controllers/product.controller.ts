@@ -8,6 +8,7 @@ import {
   updateProduct,
   deleteProduct,
 } from "../services/product.service";
+import { AppError } from "../services/utils/errors.utils";
 import { requirePermission } from "../services/utils/jwt.utils";
 
 export const productSchema = z.object({
@@ -17,7 +18,7 @@ export const productSchema = z.object({
   price: z.number().int().nonnegative(),
   discount: z.number().int().min(0).optional(), // DB default is 0
   categoryId: z.number().int(),
-  brandId: z.number().int(),
+  brandId: z.number().int().nullable().optional(),
   isAvailable: z.boolean().optional(), // DB default is true
 });
 
@@ -37,6 +38,10 @@ const handleError = (err: unknown, res: Response, fallback: string) => {
   }
   if (err instanceof z.ZodError) {
     res.status(400).json({ error: "Validation failed", errors: err.issues });
+    return;
+  }
+  if (err instanceof AppError) {
+    res.status(err.statusCode).json({ error: err.message });
     return;
   }
   console.error(fallback, err);
