@@ -1,6 +1,12 @@
 import type { NextConfig } from 'next'
 
+// Set at build time; in production this is the public site URL
+const siteUrl = process.env.NEXT_PUBLIC_API_BASE_URL
+  ? new URL(process.env.NEXT_PUBLIC_API_BASE_URL)
+  : null
+
 const nextConfig: NextConfig = {
+  output: 'standalone',
   reactStrictMode: true,
   images: {
     dangerouslyAllowLocalIP: true,
@@ -11,8 +17,16 @@ const nextConfig: NextConfig = {
         port: '4000',
         pathname: '/uploads/**', // product images served by the backend
       },
-      // TODO: add your production API/image domain, e.g.
-      // { protocol: 'https', hostname: 'api.your-domain.com', pathname: '/uploads/**' },
+      ...(siteUrl
+        ? [
+            {
+              protocol: siteUrl.protocol.replace(':', '') as 'http' | 'https',
+              hostname: siteUrl.hostname,
+              port: siteUrl.port,
+              pathname: '/uploads/**',
+            },
+          ]
+        : []),
     ],
   },
 }

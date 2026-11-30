@@ -1,22 +1,69 @@
-version: "3.8"
-
+# Production stack. Lives on the server in /opt/gani-baba beside backend.env and db.env.
+# App ports are bound to localhost (nginx is the public entry point); the database has none.
+name: gani-baba
 services:
+  db:
+    image: postgres:17-bookworm
+    restart: unless-stopped
+    env_file: ./db.env
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [data]
+    security_opt: ["no-new-privileges:true"]
+    logging: &logging
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "ganibaba", "-d", "ganibaba"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
   backend:
-    build: ./backend
-    container_name: gani-baba-backend
+    image: ghcr.io/akil-tajwar/gani-baba-backend:${TAG:?TAG is required}
+    restart: unless-stopped
+    env_file: ./backend.env
+    environment:
+      PORT: "6060"
+    depends_on:
+      db: { condition: service_healthy }
     ports:
-      - "6060:6060"
-    restart: always
-    env_file:
-      - ./backend/.env
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
+      - "127.0.0.1:6060:6060"
+    volumes:
+      - uploads:/app/uploads
+    networks: [data, web]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    logging: *logging
+    healthcheck:
+      # Also proves the database is reachable and has its tables
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:6060/api/categories/get').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
 
   frontend:
-    build: ./frontend
-    container_name: gani-baba-frontend
+    image: ghcr.io/akil-tajwar/gani-baba-frontend:${TAG:?TAG is required}
+    restart: unless-stopped
     ports:
-      - "6050:6050" 
-    restart: always
-    depends_on:
-      - backend
+      - "127.0.0.1:6050:6050"
+    networks: [web]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    logging: *logging
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:6050/').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+
+networks:
+  data:
+    internal: true
+  web:
+
+volumes:
+  pgdata:
+  uploads:

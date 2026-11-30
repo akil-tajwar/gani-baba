@@ -13,9 +13,13 @@ if (!process.env.DATABASE_URL) {
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   max: 10, // Adjust this value based on your needs
-  ssl: {
-    rejectUnauthorized: false, // <--- Crucial for Neon / Cloud databases
-  },
+  // DATABASE_SSL=false is for a database on the same private Docker network
+  ssl:
+    process.env.DATABASE_SSL === "false"
+      ? false
+      : {
+          rejectUnauthorized: false, // <--- Crucial for Neon / Cloud databases
+        },
 });
 
 // Create and export the Drizzle ORM instance

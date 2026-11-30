@@ -10,6 +10,9 @@ dotenv.config();
 
 const app = express();
 
+// One reverse proxy (nginx) in front: use the real client IP for rate limiting
+app.set("trust proxy", 1);
+
 // Middleware
 app.use(
   cors({
@@ -20,7 +23,12 @@ app.use(
     ) => {
       const allowedOrigins = [
         "http://localhost:3000",
-        "https://gani-baba-frontend-pearl.vercel.app"
+        "https://gani-baba-frontend-pearl.vercel.app",
+        // Comma-separated, e.g. https://example.com
+        ...(process.env.CORS_ORIGINS ?? "")
+          .split(",")
+          .map((o) => o.trim())
+          .filter(Boolean),
       ];
 
       // Allow non-browser requests (no origin) and whitelisted domains

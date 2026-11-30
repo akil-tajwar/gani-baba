@@ -132,7 +132,6 @@ function LayoutContent({ children }: { children: React.ReactNode }) {
       // Create order via API
       const response = await createOrder(token, {
         orderMaster: {
-          status: 'pending',
           address: '',
           method: 'bkash',
           fullName: '',
