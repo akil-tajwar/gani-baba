@@ -191,6 +191,7 @@ export default function CheckoutPage() {
     // Guest: leave the fields empty. If a logged-in user just logged out,
     // clear what we filled so the next person doesn't see their details.
     if (!token) {
+      setUserInfoLoading(false)
       if (prefilledRef.current) {
         setFormData((prev) => ({
           ...prev,

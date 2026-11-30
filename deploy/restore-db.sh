@@ -15,4 +15,5 @@ count="$(sql -Atc "select count(*) from information_schema.tables where table_sc
 docker compose exec -T db pg_restore -U ganibaba -d ganibaba -n public --no-owner --no-privileges \
   --single-transaction --exit-on-error < "$file"
 sql -c "update products set photo_url = regexp_replace(photo_url, '^https?://(localhost|127\.0\.0\.1)(:[0-9]+)?/', 'https://ganibaba.com/') where photo_url ~ '^https?://(localhost|127\.0\.0\.1)[:/]'" </dev/null
+sql -c "alter table otp_verification add column if not exists verified_at timestamp, add column if not exists attempts integer not null default 0" </dev/null
 echo "Restored"

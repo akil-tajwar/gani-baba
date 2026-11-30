@@ -57,6 +57,7 @@ export const RegisterResponseSchema = z.object({
       district: z.string().nullable().optional(),
       address: z.string().nullable().optional(),
     }),
+    otpSent: z.boolean().optional(),
   }),
 });
 

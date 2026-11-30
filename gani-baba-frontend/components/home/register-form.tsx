@@ -190,7 +190,7 @@ export default function RegisterForm({
   }
 
   const isPhoneValid = (phone: string) => {
-    return /^[0-9]{10,15}$/.test(phone)
+    return /^(880|0)?1[3-9][0-9]{8}$/.test(phone)
   }
 
   const getAvailableDistricts = () => {
@@ -245,7 +245,7 @@ export default function RegisterForm({
         return false
       }
       if (!isPhoneValid(formData.phone)) {
-        setError('Please enter a valid phone number (10-15 digits)')
+        setError('Please enter a valid mobile number, e.g. 01712345678')
         return false
       }
       if (isPhoneTaken(formData.phone)) {
@@ -357,11 +357,17 @@ export default function RegisterForm({
         setShowOtpScreen(true)
         setResendLevel(0) // Reset the resend attempts
 
-        toast({
-          title: 'Account Created! 🎉',
-          description: `We've sent a 6-digit OTP to ${formData.phone}.`,
-          variant: 'default',
-        })
+        if (response.data.data.otpSent === false) {
+          setError(
+            'Your account was created, but we could not send the OTP. Please tap resend.'
+          )
+        } else {
+          toast({
+            title: 'Account Created! 🎉',
+            description: `We've sent a 6-digit OTP to ${formData.phone}.`,
+            variant: 'default',
+          })
+        }
       } else {
         setError(
           response.error?.message || 'Registration failed. Please try again.'
@@ -723,7 +729,7 @@ export default function RegisterForm({
                         formData.phone &&
                         !isPhoneValid(formData.phone) && (
                           <p className="text-xs text-red-600">
-                            Please enter a valid phone number (10-15 digits)
+                            Please enter a valid phone number, e.g. 01712345678
                           </p>
                         )}
                       {touched.phone &&

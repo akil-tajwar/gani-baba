@@ -13,14 +13,20 @@ import {
   updateUserController,
   verifyRegistrationController,
 } from "../controllers/auth.controller";
-import { authenticateUser, authLimiter } from "../middlewares/auth.middleware";
+import {
+  authenticateUser,
+  authIpLimiter,
+  authLimiter,
+  otpRequestLimiter,
+  otpVerifyLimiter,
+} from "../middlewares/auth.middleware";
 
 const router = Router();
 
-router.post("/register", authLimiter, register);
-router.post("/login", authLimiter, login);
-router.post("/verify-registration", verifyRegistrationController);
-router.post("/resend-otp", resendRegistrationOtpController);
+router.post("/register", otpRequestLimiter, authLimiter, register);
+router.post("/login", authIpLimiter, authLimiter, login);
+router.post("/verify-registration", otpVerifyLimiter, verifyRegistrationController);
+router.post("/resend-otp", otpRequestLimiter, resendRegistrationOtpController);
 router.get("/get-all-users", authenticateUser, getUsersController);
 router.get("/get-user-by-id", authenticateUser, getUserByIdController);
 router.get("/user-by-userId/:userId", authenticateUser, getUserByIdController);

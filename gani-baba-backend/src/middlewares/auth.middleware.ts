@@ -5,6 +5,7 @@ import {
   getUserPermissions,
   verifyAccessToken,
 } from "../services/utils/jwt.utils";
+import { normalizePhone } from "../services/utils/otp.utils";
 import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 
 export const authenticateUser = async (
@@ -82,6 +83,36 @@ export const generalLimiter = rateLimit({
   },
 })
 
+const limiter = (max: number, message: string) =>
+  rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { status: 'fail', message },
+    skip: (req) => req.method === 'OPTIONS',
+  })
+
+// Per-IP limits are generous because mobile customers often share one IP.
+// The strict limits are per phone (below and in otp.service) and per code.
+export const authIpLimiter = limiter(
+  100,
+  'Too many requests, please try again after 15 minutes'
+)
+export const otpRequestLimiter = limiter(
+  20,
+  'Too many OTP requests, please try again after 15 minutes'
+)
+export const otpVerifyLimiter = limiter(
+  60,
+  'Too many attempts, please try again after 15 minutes'
+)
+export const orderLimiter = limiter(
+  60,
+  'Too many order attempts, please try again after 15 minutes'
+)
+
+// Password guesses against one phone from one IP
 export const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 10,
@@ -92,30 +123,13 @@ export const authLimiter = rateLimit({
     message: 'Too many login attempts, please try again after 15 minutes',
   },
   keyGenerator: (req: Request) => {
-    const ip = ipKeyGenerator(
-      req.ip || req.connection.remoteAddress || 'unknown'
-    )
-    const username = req.body?.email || req.body?.username || 'unknown'
-    return `${ip}:${username}`
-  },
-  skip: (req) => req.method === 'OPTIONS',
-})
-
-export const otpLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 5, // Limit each IP to 5 OTP requests per window
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: {
-    status: 'fail',
-    message: 'Too many OTP requests from this IP, please try again after 15 minutes',
-  },
-  // ✅ Key by IP and Phone Number to prevent SMS bombing a specific number
-  keyGenerator: (req: Request) => {
-    const ip = ipKeyGenerator(
-      req.ip || req.connection.remoteAddress || 'unknown'
-    )
-    const phone = req.body?.phone || 'unknown'
+    const ip = ipKeyGenerator(req.ip || req.socket.remoteAddress || 'unknown')
+    let phone = 'unknown'
+    try {
+      phone = normalizePhone(String(req.body?.phone))
+    } catch {
+      // invalid numbers share one bucket
+    }
     return `${ip}:${phone}`
   },
   skip: (req) => req.method === 'OPTIONS',
