@@ -1,5 +1,5 @@
 import jwt, { SignOptions } from "jsonwebtoken";
-import { BadRequestError, UnauthorizedError } from "./errors.utils";
+import { BadRequestError, ForbiddenError, UnauthorizedError } from "./errors.utils";
 import { db } from "../../config/database";
 import { Request } from "express";
 import { userRolesModel } from "../../schemas";
@@ -144,6 +144,6 @@ export const requirePermission = (req: Request, permission: string) => {
   // console.log(req.user);
   // console.log("Is permission", req.user?.hasPermission(permission));
   if (!req.user?.hasPermission(permission)) {
-    throw new Error("Forbidden");
+    throw ForbiddenError("You do not have permission to do this");
   }
 };

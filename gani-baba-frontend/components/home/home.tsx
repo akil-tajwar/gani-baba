@@ -243,7 +243,7 @@ export default function Home() {
                 <SectionHeading
                   title="Top brands"
                   subtitle="Shop by the names you trust"
-                  href="/kids-products"
+                  href="/brands"
                   linkLabel="All brands"
                 />
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-px bg-secondary/10 border border-secondary/10">

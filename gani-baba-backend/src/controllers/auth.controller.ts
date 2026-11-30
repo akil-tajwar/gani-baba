@@ -30,10 +30,7 @@ const loginSchema = z.object({
     .string()
     .min(1, "Phone is required")
     .regex(/^[0-9]{10,15}$/, "Invalid phone number"),
-  password: z
-    .string()
-    .min(1, "Password is required")
-    .min(8, "Password must be at least 8 characters"),
+  password: z.string().min(1, "Password is required"),
 });
 
 const registerSchema = z
@@ -318,8 +315,6 @@ export const changePasswordController = async (
   next: NextFunction,
 ) => {
   try {
-    requirePermission(req, "edit_users");
-
     const id = (req as any).user?.userId;
     if (id === null) {
       res.status(400).json({ status: "fail", message: "Invalid userId" });
