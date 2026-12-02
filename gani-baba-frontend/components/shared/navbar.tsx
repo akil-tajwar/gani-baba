@@ -47,7 +47,7 @@ interface NavbarProps {
 const navLinks = [
   { label: 'Home', href: '/' },
   { label: 'Products', href: '/products' },
-  { label: 'Brands', href: '/kids-products' },
+  { label: 'Brands', href: '/brands' },
   { label: 'Offers', href: '/flash-sale-products' },
 ]
 
@@ -244,7 +244,7 @@ export default function Navbar({
                           ))}
                         </ul>
                         <Link
-                          href="/kids-products"
+                          href="/brands"
                           onClick={() => setShowCategoryMenu(false)}
                           className="mt-4 inline-block text-[11px] uppercase tracking-[0.22em] text-secondary border-b border-secondary hover:text-primary hover:border-primary transition-colors"
                         >

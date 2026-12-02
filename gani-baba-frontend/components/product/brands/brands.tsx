@@ -1,6 +1,6 @@
 'use client'
 
-// NOTE: route is /kids-products (kept from the original structure).
+// NOTE: route is /brands (kept from the original structure).
 // In this store it is the "All Brands" page. Clicking a brand opens
 // /men-products?brand=<id> (the filterable product list).
 import { useState, useEffect, useCallback } from 'react'

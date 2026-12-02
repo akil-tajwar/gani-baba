@@ -45,7 +45,7 @@ const slides: {
     subtitle: 'The names you trust',
     text: 'Browse genuine products brand by brand.',
     cta: 'Explore brands',
-    href: '/kids-products',
+    href: '/brands',
     image: '/banner3.jpg',
   },
 ]
