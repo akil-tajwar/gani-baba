@@ -4,12 +4,10 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
 import Link from 'next/link'
 import {
-  Bath,
   ShowerHead,
   Droplets,
   Flame,
   Waves,
-  Cable,
   Utensils,
   Package,
   ArrowUpRight,
@@ -17,6 +15,10 @@ import {
   ShieldCheck,
   Headphones,
   Banknote,
+  Toilet,
+  Faucet,
+  MirrorRound,
+  Engine,
   type LucideIcon,
 } from 'lucide-react'
 import HeroSlider from './hero-slider'
@@ -50,15 +52,87 @@ const features = [
   { icon: Headphones, title: 'Support', text: siteConfig.phone },
 ]
 
-const iconForCategory = (name: string): LucideIcon => {
+const BasinIcon = ({
+  className,
+  strokeWidth = 2,
+}: {
+  className?: string
+  strokeWidth?: number
+}) => (
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={strokeWidth}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className={className}
+  >
+    {/* faucet */}
+    <path d="M9 3h3a2 2 0 0 1 2 2v3" />
+    <path d="M14 8h2" />
+    {/* basin bowl */}
+    <path d="M4 11h16" />
+    <path d="M6 11v4a4 4 0 0 0 4 4h4a4 4 0 0 0 4-4v-4" />
+    {/* pedestal / base */}
+    <path d="M12 19v2" />
+    <path d="M9 21h6" />
+    {/* drain */}
+    <circle cx="12" cy="15" r="0.6" fill="currentColor" stroke="none" />
+  </svg>
+)
+
+const BathroomAccessoriesIcon = ({
+  className,
+  strokeWidth = 2,
+}: {
+  className?: string
+  strokeWidth?: number
+}) => (
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={strokeWidth}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className={className}
+  >
+    {/* towel rail */}
+    <path d="M3 5h11" />
+    {/* hanging towel */}
+    <path d="M5 5v9a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2V5" />
+    <path d="M7 9h4" />
+    {/* soap dispenser */}
+    <path d="M17 10h4v10a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1z" />
+    <path d="M18 10V7h2v3" />
+    <path d="M19 5v2" />
+  </svg>
+)
+
+type CategoryIcon =
+  | LucideIcon
+  | typeof BasinIcon
+  | typeof BathroomAccessoriesIcon
+
+const iconForCategory = (name: string): CategoryIcon => {
   const n = name.toLowerCase()
-  if (/commode|toilet|wc|urinal/.test(n)) return Bath
+
+  // Most specific first
+  if (/commode|toilet|wc|urinal/.test(n)) return Toilet
+  if (/basin|sink bowl|washbasin/.test(n)) return BasinIcon
+  if (/mirror/.test(n)) return MirrorRound // or RectangleHorizontal
+  if (/bathroom accessor|accessor/.test(n)) return BathroomAccessoriesIcon
+  if (/kitchen|hood|stove/.test(n)) return Utensils
   if (/shower/.test(n)) return ShowerHead
-  if (/tap|faucet|mixer|cock/.test(n)) return Droplets
   if (/geyser|heater/.test(n)) return Flame
-  if (/pump|purifier|water/.test(n)) return Waves
-  if (/pipe|fitting/.test(n)) return Cable
-  if (/kitchen|sink|hood|stove/.test(n)) return Utensils
+  if (/tap|faucet|mixer|cock/.test(n)) return Droplets
+  if (/purifier/.test(n)) return Waves
+  if (/pump/.test(n)) return Engine
+  if (/pipe|fitting/.test(n)) return Faucet
+
   return Package
 }
 

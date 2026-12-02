@@ -9,10 +9,14 @@ const nextConfig: NextConfig = {
         protocol: 'http',
         hostname: 'localhost',
         port: '4000',
-        pathname: '/uploads/**', // product images served by the backend
+        pathname: '/uploads/**',
       },
-      // TODO: add your production API/image domain, e.g.
-      // { protocol: 'https', hostname: 'api.your-domain.com', pathname: '/uploads/**' },
+      {
+        protocol: 'https',
+        hostname: 'ganibaba.com',
+        port: '', // Changed from '4000' to match the URL without a port
+        pathname: '/uploads/**',
+      },
     ],
   },
 }
